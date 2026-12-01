@@ -1,0 +1,135 @@
+name: DevPulse Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # Stage 1: Verify lint and unit tests before releasing
+  test:
+    name: Release Quality Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest httpx flake8
+
+      - name: Code Quality (flake8)
+        run: |
+          flake8 app tests --count --select=E9,F63,F7,F82 --show-source --statistics
+          flake8 app tests --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
+      - name: Run Pytest Suite
+        run: pytest -v tests/
+
+  # Stage 2: Build and push versioned Docker image to GHCR
+  docker-release:
+    name: Publish Versioned Docker Image
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker Metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      - name: Build and Push Docker Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Stage 3: Package release tarball and create GitHub Release
+  github-release:
+    name: Create GitHub Release
+    needs: [test, docker-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Build Release Archive
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          PKG_DIR="devpulse-${VERSION}"
+          mkdir -p "${PKG_DIR}"
+          cp -r app monitoring nginx scripts tests \
+            Dockerfile docker-compose.yml .env.example \
+            requirements.txt requirements-dev.txt Makefile \
+            install.sh uninstall.sh README.md DOCKER.md LICENSE CHANGELOG.md \
+            "${PKG_DIR}/"
+          tar -czf "devpulse-${VERSION}.tar.gz" "${PKG_DIR}"
+          sha256sum "devpulse-${VERSION}.tar.gz" install.sh > SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            devpulse-${{ github.ref_name }}.tar.gz
+            install.sh
+            SHA256SUMS
+          body: |
+            ## DevPulse ${{ github.ref_name }}
+
+            ### Quick Install (One Command)
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/AdityaPatra-dev/DevPulse/${{ github.ref_name }}/install.sh | bash
+            ```
+
+            Or download `devpulse-${{ github.ref_name }}.tar.gz`, extract it, and run:
+            ```bash
+            ./install.sh
+            ```
+
+            **Modes:**
+            - `./install.sh` — Full stack (FastAPI + PostgreSQL + Nginx + Prometheus + Grafana + cAdvisor + node_exporter)
+            - `./install.sh --minimal` — Core stack only (FastAPI + PostgreSQL + Nginx)
+            - `./install.sh --local` — Local Python + SQLite (no Docker required)
+
+            **Container Image:**
+            `ghcr.io/adityapatra-dev/devpulse:${{ github.ref_name }}`

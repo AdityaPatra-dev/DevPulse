@@ -182,7 +182,29 @@ Configuration is loaded strictly from environment variables using `pydantic-sett
 
 ## 🚀 Quick Start Guide
 
-### 1. Local Launch (Fedora Host)
+### 1. One-Command Install (Recommended)
+
+Install and start the full DevPulse stack with a single command (handles `.env` setup, port checks, Docker build, and health verification automatically):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/AdityaPatra-dev/DevPulse/main/install.sh | bash
+```
+
+Or if you have already cloned the repository:
+
+```bash
+git clone https://github.com/AdityaPatra-dev/DevPulse.git
+cd DevPulse
+./install.sh
+```
+
+**Installer Options:**
+- `./install.sh --minimal` — Start only the core app (`postgres`, `app`, `nginx`) without the monitoring stack.
+- `./install.sh --local` — Run locally with Python `venv` + SQLite (no Docker required).
+- `./install.sh --port 8088` — Bind Nginx to a custom HTTP port.
+- `./uninstall.sh` — Stop containers (`--purge` also removes volumes and local SQLite data).
+
+### 2. Manual Docker Compose Launch
 ```bash
 # Clone the repository
 git clone https://github.com/AdityaPatra-dev/DevPulse.git
@@ -198,11 +220,11 @@ docker compose up -d
 docker compose ps
 ```
 
-### 2. Service Access Endpoints
+### 3. Service Access Endpoints
 
-- 🌐 **Web Dashboard:** [http://localhost](http://localhost) (Nginx port 80)
-- 📖 **Swagger API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-- 🩺 **Health Check:** [http://localhost:8000/healthz](http://localhost:8000/healthz)
+- 🌐 **Web Dashboard:** [http://localhost](http://localhost) (Nginx port `80`, or `NGINX_PORT` if customized)
+- 📖 **Swagger API Docs:** [http://localhost/docs](http://localhost/docs)
+- 🩺 **Health Check:** [http://localhost/healthz](http://localhost/healthz)
 - 🔥 **Prometheus UI:** [http://localhost:9090](http://localhost:9090)
 - 📊 **Grafana Dashboard:** [http://localhost:3000](http://localhost:3000) *(User: `admin` / Pass: `devpulse_admin`)*
 - 📈 **cAdvisor Metrics:** [http://localhost:8080](http://localhost:8080)
